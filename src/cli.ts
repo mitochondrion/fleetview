@@ -75,6 +75,7 @@ type RunServerDeps = {
 const VERSION = createRequire(import.meta.url)('../package.json').version
 import { gatedStdout } from './gated-stdout.ts'
 import { MOUSE_OFF } from './ui/mouse.ts'
+import { CaretHost } from './ui/caret.ts'
 import { DEFAULT_SERVER, runBg, runAdd, runAnswer, runWatch, runStatus, listSessions, runAttach, runLogs, runStop, runRm } from './commands.ts'
 // Re-exported so existing importers (tests, scripts) keep resolving the shell commands from here.
 export { runBg, runAdd, runAnswer, runWatch, runStatus, listSessions, matchSessions, runRm } from './commands.ts'
@@ -396,7 +397,9 @@ async function rosterLoop(
       let attaching = false
       let inFlight: Promise<AttachOutcome | undefined> | null = null
       const instance = render(
-        React.createElement(App, {
+        // CaretHost owns the terminal's cursor: it puts the native cursor on the focused input's
+        // caret (src/ui/caret.ts).
+        React.createElement(CaretHost, null, React.createElement(App, {
           server: r.server,
           client,
           ensureServerImpl: ensureServer,
@@ -449,7 +452,7 @@ async function rosterLoop(
             inFlight = attachLoop(a, out, instance, backends).finally(() => { attaching = false })
             return inFlight
           },
-        }),
+        })),
         // Ctrl+C clears the dispatch input before it quits, so Ink must not intercept it.
         // The one unavoidable cast in this file, and it is a boundary fact rather than a shortcut:
         // Ink types `stdout` as `NodeJS.WritableStream`, while `out` is deliberately a structural
