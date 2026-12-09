@@ -1,6 +1,6 @@
 import React from 'react'
 import { test, expect, vi, afterEach } from 'vitest'
-import { showCaret, tick, waitFor, WAIT_MS } from './helpers.ts'
+import { renderWithCaret, showCaret, tick, waitFor, WAIT_MS } from './helpers.ts'
 import type { RosterClient } from '../src/backends/opencode/client.ts'
 import { render as inkRender } from 'ink-testing-library'
 import { execFileSync } from 'node:child_process'
@@ -24,16 +24,12 @@ const live: any[] = []
 // Strip ANSI codes from frames: colored/bold text puts escape codes inside the raw frame, which
 // breaks contiguous-string matching and line-shape assertions.
 const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
-const render = (...args: any[]) => {
-  const instance = (inkRender as any)(...args)
+// Rendered inside a CaretHost, as cli.ts renders App, so lastFrame() marks the native caret with █
+// where the terminal's cursor would be (helpers.ts markCaret): `fix the █parser`, `text█`.
+const render = (element: React.ReactElement, ...rest: any[]) => {
+  const instance = renderWithCaret(inkRender as any, element, ...rest)
   live.push(instance)
-  // rawFrame keeps the codes, for the caret assertions (helpers.ts showCaret) that need inverse video.
-  return { ...instance, lastFrame: () => stripAnsi(instance.lastFrame() ?? ''), rawFrame: () => instance.lastFrame() ?? '' } as {
-    stdin: { write: (s: string) => void }
-    lastFrame: () => string
-    rawFrame: () => string
-    unmount: () => void
-  }
+  return instance
 }
 afterEach(() => {
   for (const instance of live.splice(0)) instance.unmount()
@@ -4634,29 +4630,29 @@ test('#134: Option+Arrow moves the caret by word in the dispatch input, plain ar
   stdin.write('fix the parser')
   await waitFor(() => lastFrame().includes('fix the parser█'))
   stdin.write('\x1B[1;3D') // ⌥← in xterm modifier form (iTerm2, Ghostty, kitty, WezTerm)
-  await waitFor(() => showCaret(rawFrame()).includes('fix the [p]arser'))
+  await waitFor(() => lastFrame().includes('fix the █parser'))
   stdin.write('\x1Bb') // ⌥← as ESC b (Terminal.app / iTerm2 default)
-  await waitFor(() => showCaret(rawFrame()).includes('fix [t]he parser'))
+  await waitFor(() => lastFrame().includes('fix █the parser'))
   stdin.write('\x1B\x1B[D') // ⌥← as ESC ESC [ D (Terminal.app "Option as Meta")
-  await waitFor(() => showCaret(rawFrame()).includes('[f]ix the parser'))
+  await waitFor(() => lastFrame().includes('█fix the parser'))
   stdin.write('\x1B[1;3D') // at the start it stays put
   await tick()
-  expect(showCaret(rawFrame())).toContain('[f]ix the parser')
+  expect(lastFrame()).toContain('█fix the parser')
   stdin.write('\x1B[1;3C') // ⌥→
-  await waitFor(() => showCaret(rawFrame()).includes('fix [t]he parser'))
+  await waitFor(() => lastFrame().includes('fix █the parser'))
   stdin.write('\x1Bf') // ⌥→ as ESC f
-  await waitFor(() => showCaret(rawFrame()).includes('fix the [p]arser'))
+  await waitFor(() => lastFrame().includes('fix the █parser'))
   stdin.write('\x1B[D') // plain ← steps one character
-  await waitFor(() => showCaret(rawFrame()).includes('fix the[ ]parser'))
+  await waitFor(() => lastFrame().includes('fix the█ parser'))
   stdin.write('\x1B[C') // plain → with text moves the caret; it does not attach
-  await waitFor(() => showCaret(rawFrame()).includes('fix the [p]arser'))
+  await waitFor(() => lastFrame().includes('fix the █parser'))
   expect(onAction.mock.calls.filter((c: any) => c[0].type === 'enter')).toEqual([])
   stdin.write('old ')
-  await waitFor(() => showCaret(rawFrame()).includes('fix the old [p]arser'))
+  await waitFor(() => lastFrame().includes('fix the old █parser'))
   stdin.write('\x7f') // backspace removes the character before the caret
-  await waitFor(() => showCaret(rawFrame()).includes('fix the old[p]arser'))
+  await waitFor(() => lastFrame().includes('fix the old█parser'))
   stdin.write('\x1B[3~') // forward delete removes the character after it
-  await waitFor(() => showCaret(rawFrame()).includes('fix the old[a]rser'))
+  await waitFor(() => lastFrame().includes('fix the old█arser'))
   stdin.write('\x1B\x1B[C') // ⌥→ from the last word goes to the end
   await waitFor(() => lastFrame().includes('fix the oldarser█'))
   // Enter sends the text, not the caret.

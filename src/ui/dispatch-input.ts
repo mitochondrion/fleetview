@@ -1,8 +1,7 @@
 import React from 'react'
 import { Box, Text } from 'ink'
-import { graphemes, truncateGraphemes } from '../text-utils.ts'
-import { CARET, type CaretParts } from '../text-cursor.ts'
-import { caretChildren } from './caret.ts'
+import { truncateGraphemes } from '../text-utils.ts'
+import { CaretLine } from './caret.ts'
 import { theme } from './theme.ts'
 import type { SuggestionList } from './view-types.ts'
 
@@ -54,17 +53,18 @@ export type DispatchInputProps = {
   columns?: number
   focused?: boolean
   // Caret offset into `value` in code units (#134). Defaults to the end, which is where every
-  // caller that has no caret of its own (previews, screenshots) wants it drawn.
+  // caller that has no caret of its own (previews, screenshots) wants it.
   cursor?: number
 }
 
 export function DispatchInput({ value, view, notice, kind, attachable, suggestions, columns = 80, focused = true, cursor }: DispatchInputProps) {
   const empty = value.length === 0
-  // A solid block caret, no blink (John's polish pass — the animation earned nothing).
-  const caret = focused ? CARET : ''
   const fit = (text: string) => truncateGraphemes(text, Math.max(8, columns))
+  // The box is max(8, columns) wide; its border takes 2 cells and the prompt 2 more. Each line
+  // scrolls inside what is left (CaretLine), so none ever wraps.
+  const lineWidth = Math.max(8, columns) - 4
   // MAX_INPUT_ROWS lines around the caret: a long pasted or hand-written prompt scrolls, exactly
-  // as the single-line version scrolls horizontally, and the caret stays visible either way.
+  // as a single line scrolls horizontally, and the caret stays visible either way.
   const lines = value.split('\n')
   const at = Math.max(0, Math.min(value.length, cursor ?? value.length))
   const caretLine = value.slice(0, at).split('\n').length - 1
@@ -88,7 +88,7 @@ export function DispatchInput({ value, view, notice, kind, attachable, suggestio
     // The box is what makes the input the obvious home row of the screen. Rounded, and its border
     // answers "is this input live": dim while empty, accent the moment it holds text — the same
     // signal a focus ring gives a form field. The border's 2 rows are INPUT_BOX_ROWS in App's
-    // reservation, and its 2 columns come out of the prompt's truncation budget below.
+    // reservation, and its 2 columns come out of each line's width above.
     React.createElement(
       Box,
       {
@@ -99,65 +99,23 @@ export function DispatchInput({ value, view, notice, kind, attachable, suggestio
         borderDimColor: true,
         width: Math.max(8, columns),
       },
-      empty
-        ? React.createElement(
-            Box,
-            null,
-            React.createElement(Text, { dimColor: true }, '❯ '),
-            React.createElement(Text, { dimColor: true }, `${caret ? `${caret} ` : ''}describe a task and press ⏎`),
-          )
-        : // Keep the caret visible on a long prompt by scrolling the caret's line around it. Only
-          // the caret's line carries the caret; the other lines are ordinary text showing their tail.
-          React.createElement(
-            Box,
-            { flexDirection: 'column' },
-            ...shown.map((line: string, i: number) =>
-              React.createElement(
-                Box,
-                { key: `line${i}` },
-                React.createElement(Text, { dimColor: i > 0 }, i === 0 ? '❯ ' : '  '),
-                first + i === caretLine
-                  ? React.createElement(Text, null, ...caretChildren(aroundCaret(line, caretCol, caret, Math.max(8, columns - 5))))
-                  : React.createElement(Text, null, tailOf(line, Math.max(8, columns - 5))),
-              ),
-            ),
-          ),
+      // The caret is the terminal's own cursor (ui/caret.ts), anchored in the caret's line: on the
+      // placeholder's first letter while the prompt is empty, nowhere while it is unfocused.
+      ...shown.map((line: string, i: number) =>
+        React.createElement(
+          Box,
+          { key: `line${first + i}` },
+          React.createElement(Text, { dimColor: empty || i > 0 }, i === 0 ? '❯ ' : '  '),
+          React.createElement(CaretLine, {
+            text: line,
+            cursor: first + i === caretLine ? caretCol : line.length,
+            width: lineWidth,
+            active: focused && first + i === caretLine,
+            placeholder: empty ? 'describe a task and press ⏎' : undefined,
+          }),
+        ),
+      ),
     ),
     React.createElement(Text, { dimColor: true }, fit(hints({ empty, view, kind, attachable }))),
   )
-}
-
-// The last `width` graphemes, so typing past the terminal edge scrolls instead of wrapping.
-//
-// Pre-slices by code unit before segmenting, the same trick session-store uses for snippets: a
-// pasted prompt can be enormous, this runs on every render, and segmenting the whole string to
-// keep 80 graphemes is the kind of per-keystroke cost that shows up as input lag. No grapheme
-// cluster is anywhere near 8 code units per character, so the tail is always intact.
-export function tailOf(text: string, width: number) {
-  if (!text || text.length <= width) return text
-  const candidate = text.slice(-width * 8)
-  const g = graphemes(candidate)
-  return g.length <= width ? candidate : g.slice(g.length - width).join('')
-}
-
-// `width` graphemes of `line` with a block caret at code-unit offset `col` (text-cursor.ts
-// caretParts), scrolled so the caret is always on screen: the head while the caret fits, otherwise
-// the window ending at the caret plus whatever follows it fits. Mid-line the caret sits on the
-// grapheme at `col` and takes no cell of its own; only at the end of the line does it take the
-// empty cell after it. With the caret at the end this is exactly tailOf plus the caret.
-// `caret` empty (unfocused): no caret at all, `at` is empty and nothing is highlighted.
-function aroundCaret(line: string, col: number, caret: string, width: number): CaretParts {
-  const before = graphemes(line.slice(0, col))
-  const after = graphemes(line.slice(col))
-  if (!caret) {
-    const all = [...before, ...after]
-    const start = Math.max(0, before.length - width)
-    return { before: all.slice(start, start + width).join(''), at: '', after: '', onText: false }
-  }
-  const onText = after.length > 0
-  const cells = onText ? [...before, ...after] : [...before, caret]
-  const start = Math.max(0, before.length + 1 - width)
-  const shown = cells.slice(start, start + width)
-  const at = before.length - start
-  return { before: shown.slice(0, at).join(''), at: shown[at], after: shown.slice(at + 1).join(''), onText }
 }
