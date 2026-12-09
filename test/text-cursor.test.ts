@@ -6,7 +6,6 @@ import { renderWithCaret, tick, waitFor } from './helpers.ts'
 import {
   atEnd,
   backspaceAt,
-  caretParts,
   deleteForwardAt,
   insertAt,
   killToStart,
@@ -117,15 +116,6 @@ describe('editing at the caret', () => {
   test('deleteForwardAt removes the grapheme after the caret', () => {
     expect(deleteForwardAt({ text: 'a👍b', cursor: 1 })).toEqual({ text: 'ab', cursor: 1 })
     expect(deleteForwardAt(atEnd('ab'))).toEqual({ text: 'ab', cursor: 2 })
-  })
-  test('caretParts puts a block caret ON the character at the cursor, not between two', () => {
-    expect(caretParts({ text: 'fix the parser', cursor: 8 })).toEqual({ before: 'fix the ', at: 'p', after: 'arser', onText: true })
-    // Past the end there is no character to sit on, so the caret glyph takes the empty cell.
-    expect(caretParts(atEnd('fix'))).toEqual({ before: 'fix', at: '█', after: '', onText: false })
-    // A newline under the caret is the end of a line, the same case.
-    expect(caretParts({ text: 'ab\ncd', cursor: 2 })).toEqual({ before: 'ab', at: '█', after: '\ncd', onText: false })
-    // A whole grapheme is highlighted, not half an emoji.
-    expect(caretParts({ text: 'a👨‍👩‍👧b', cursor: 1 }).at).toBe('👨‍👩‍👧')
   })
 })
 

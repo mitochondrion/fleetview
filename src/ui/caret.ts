@@ -1,16 +1,7 @@
 import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box, Text, measureElement, useCursor, type DOMElement } from 'ink'
 import stringWidth from 'string-width'
-import type { CaretParts } from '../text-cursor.ts'
 import { graphemes } from '../text-utils.ts'
-
-// The children for a <Text> that shows a block cursor (see caretParts): the character under the
-// caret in inverse video, so it keeps its place in the line, or the caret glyph past the end.
-export const caretChildren = ({ before, at, after, onText }: CaretParts): React.ReactNode[] => [
-  before,
-  onText ? React.createElement(Text, { key: 'caret', inverse: true }, at) : at,
-  after,
-]
 
 // ---------------------------------------------------------------------------------------------
 // The native caret: the terminal's own cursor, placed on the focused input's caret cell — what
