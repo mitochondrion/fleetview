@@ -52,6 +52,14 @@ diff. The previews are byte-deterministic (fixed clock, `FORCE_COLOR`,
 - **Leave a runnable check behind.** Non-trivial logic gets a vitest test. Test
   frames are ANSI-stripped before matching; two stdin writes in one chunk read
   as a single keypress, so tick between them.
+- **Text inputs use the terminal's own cursor.** Don't draw a caret. Render the
+  editable line through `CaretLine` (`src/ui/caret.ts`), with
+  `active` set to whether the input has focus. It places a zero-width anchor at
+  the caret, and the cursor goes wherever layout puts that anchor, so new rows,
+  borders or padding around an input need no cursor arithmetic. The one rule is
+  that the caret's line must never wrap; `CaretLine` scrolls it to its `width`.
+  In tests, render with `renderWithCaret` (`test/helpers.ts`): its
+  `lastFrame()` marks the cursor with `█` (`fix the █parser`).
 
 ## Adding a backend
 
