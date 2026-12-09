@@ -1,14 +1,15 @@
 import React from 'react'
 import { test, expect, vi, afterEach } from 'vitest'
-import { showCaret, tick, waitFor } from './helpers.ts'
+import { renderWithCaret, tick, waitFor } from './helpers.ts'
 import { render as inkRender } from 'ink-testing-library'
 import { App } from '../src/app.ts'
 import { waitedLabel, suggestedReply } from '../src/ui/peek.ts'
 import { createStore } from '../src/session-store.ts'
 
 const live: any[] = []
-const render = (...args: any[]) => {
-  const instance = (inkRender as any)(...args)
+// Inside a CaretHost, as cli.ts renders App: lastFrame() marks the native caret with █.
+const render = (element: React.ReactElement, ...rest: any[]) => {
+  const instance = renderWithCaret(inkRender as any, element, ...rest)
   live.push(instance)
   return instance
 }
@@ -324,9 +325,9 @@ test('the right arrow with a draft in peek moves the caret rather than attaching
   stdin.write('do not lose me')
   await waitFor(() => lastFrame().includes('> do not lose me█'))
   stdin.write('\x1B[1;3D') // ⌥←
-  await waitFor(() => showCaret(lastFrame()).includes('> do not lose [m]e'))
+  await waitFor(() => lastFrame().includes('> do not lose █me'))
   stdin.write(RIGHT)
-  await waitFor(() => showCaret(lastFrame()).includes('> do not lose m[e]'))
+  await waitFor(() => lastFrame().includes('> do not lose m█e'))
   await tick()
   expect(onAction.mock.calls.filter(([a]: any) => a?.type === 'enter')).toEqual([])
 

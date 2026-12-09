@@ -1,6 +1,6 @@
 import React from 'react'
 import { test, expect, vi, afterEach } from 'vitest'
-import { renderWithCaret, showCaret, tick, waitFor, WAIT_MS } from './helpers.ts'
+import { renderWithCaret, tick, waitFor, WAIT_MS } from './helpers.ts'
 import type { RosterClient } from '../src/backends/opencode/client.ts'
 import { render as inkRender } from 'ink-testing-library'
 import { execFileSync } from 'node:child_process'
@@ -4676,9 +4676,9 @@ test('#134: the rename dialog has the same caret and word motion', async () => {
   stdin.write('\x12') // ^r opens rename on s1, prefilled with its title
   await waitFor(() => lastFrame().includes('Rename: fix tests█'))
   stdin.write('\x1B[1;3D')
-  await waitFor(() => showCaret(rawFrame()).includes('Rename: fix [t]ests'))
+  await waitFor(() => lastFrame().includes('Rename: fix █tests'))
   stdin.write('the ')
-  await waitFor(() => showCaret(rawFrame()).includes('Rename: fix the [t]ests'))
+  await waitFor(() => lastFrame().includes('Rename: fix the █tests'))
   stdin.write('\r')
   await waitFor(() => deps.client.renameSession.mock.calls.length > 0)
   expect(deps.client.renameSession.mock.calls[0][1]).toBe('fix the tests')

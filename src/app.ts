@@ -1005,6 +1005,7 @@ export function App({
   if (mode === 'rename' && target) {
     return React.createElement(RenameInput, {
       initial: target.title ?? '',
+      columns,
       onCancel: () => {
         setMode('roster')
         setTarget(null)

@@ -2,17 +2,17 @@ import React from 'react'
 import { describe, test, expect, vi } from 'vitest'
 import { render } from 'ink-testing-library'
 import { RenameInput } from '../src/ui/rename-input.ts'
-import { tick, waitFor } from './helpers.ts'
+import { renderWithCaret, tick, waitFor } from './helpers.ts'
 import {
   atEnd,
   backspaceAt,
+  caretParts,
   deleteForwardAt,
   insertAt,
   killToStart,
   killWordBack,
   motionOf,
   move,
-  caretParts,
   wordLeft,
   wordRight,
 } from '../src/text-cursor.ts'
@@ -174,7 +174,7 @@ test('killToStart and killWordBack delete back from the caret, keeping what foll
 
 test('the rename input clears the prefilled title on ^u and drops a word on ^w', async () => {
   const onSubmit = vi.fn()
-  const { stdin, lastFrame, unmount } = render(React.createElement(RenameInput, { initial: 'old title', onSubmit, onCancel: vi.fn() }))
+  const { stdin, lastFrame, unmount } = renderWithCaret(render, React.createElement(RenameInput, { initial: 'old title', onSubmit, onCancel: vi.fn() }))
   await tick()
   stdin.write('\x17') // ^w
   await waitFor(() => lastFrame()!.includes('Rename: old █'))
@@ -186,4 +186,29 @@ test('the rename input clears the prefilled title on ^u and drops a word on ^w',
   await waitFor(() => onSubmit.mock.calls.length > 0)
   expect(onSubmit).toHaveBeenCalledWith('new')
   unmount()
+})
+
+// The rename caret is the terminal's own cursor too, after the label, and the title scrolls between
+// the label and the key hints rather than wrapping them onto another row.
+test('the rename input anchors the native caret and keeps its row on long titles', async () => {
+  const rename = (initial: string, columns?: number) =>
+    renderWithCaret(render, React.createElement(RenameInput, { initial, columns, onSubmit: vi.fn(), onCancel: vi.fn() }))
+  const short = rename('fix tests')
+  expect(short.caret()).toEqual({ x: 'Rename: fix tests'.length, y: 0 })
+  expect(short.lastFrame()).toBe('Rename: fix tests█ (⏎ save · esc cancel)')
+  short.stdin.write('\x1b[1;3D') // ⌥← a word
+  await waitFor(() => short.caret()?.x === 'Rename: fix '.length)
+  expect(short.lastFrame()).toBe('Rename: fix █tests (⏎ save · esc cancel)')
+  short.unmount()
+  // A title longer than the row: one row still, the hints still on it, the caret at the title's end.
+  const long = rename('x'.repeat(200) + ' end', 60)
+  const frame = long.lastFrame()
+  expect(frame.split('\n')).toHaveLength(1)
+  expect(frame).toContain(' end█ (⏎ save · esc cancel)')
+  expect(long.caret()?.y).toBe(0)
+  long.unmount()
+  // An empty title: the caret right after the label.
+  const empty = rename('')
+  expect(empty.caret()).toEqual({ x: 'Rename: '.length, y: 0 })
+  empty.unmount()
 })

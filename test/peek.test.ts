@@ -2,6 +2,7 @@ import React from 'react'
 import { test, expect } from 'vitest'
 import { render } from 'ink-testing-library'
 import { Peek, wrapLines } from '../src/ui/peek.ts'
+import { renderWithCaret } from './helpers.ts'
 
 // --- wrapLines: pure helper (F3) ---
 
@@ -341,7 +342,45 @@ test('a question with no predefined choices asks for a typed reply instead of nu
 test('the reply input shows a hint when empty and the typed text otherwise', () => {
   const base = { target: { title: 't', projectKey: '/p' }, messages: [] }
   expect(render(React.createElement(Peek, base)).lastFrame()).toContain('reply')
-  expect(render(React.createElement(Peek, { ...base, reply: 'try again' })).lastFrame()).toContain('try again█')
+  expect(renderWithCaret(render, React.createElement(Peek, { ...base, reply: 'try again' })).lastFrame()).toContain('try again█')
+})
+
+// The reply's caret is the terminal's own cursor, on the reply row — always the last row of peek,
+// however many banners, PR lines and transcript rows sit above it.
+test('the reply caret is the native cursor on the last row', () => {
+  const base = { target: { title: 't', projectKey: '/p' }, messages: [], columns: 60 }
+  const lastRow = (r: ReturnType<typeof renderWithCaret>) => r.rawFrame().split('\n').length - 1
+  // Empty: the hint as written, the cursor on its first letter.
+  const empty = renderWithCaret(render, React.createElement(Peek, base))
+  expect(empty.caret()).toEqual({ x: 2, y: lastRow(empty) })
+  expect(empty.lastFrame()).toContain('> █reply · ! runs a shell command · ← back')
+  expect(empty.rawFrame()).not.toContain('█')
+  // Mid-reply, after a transcript and a pending permission.
+  const busy = renderWithCaret(
+    render,
+    React.createElement(Peek, {
+      ...base,
+      messages: [{ info: { role: 'assistant' }, parts: [{ type: 'text', text: 'one\ntwo\nthree' }] }],
+      pending: [{ id: 'p1', permission: 'bash', patterns: ['ls'] }],
+      reply: 'try again',
+      replyCursor: 4,
+    }),
+  )
+  expect(busy.caret()).toEqual({ x: 2 + 4, y: lastRow(busy) })
+  expect(busy.lastFrame()).toContain('> try █again')
+})
+
+test('a long reply scrolls on its row instead of wrapping', () => {
+  const base = { target: { title: 't', projectKey: '/p' }, messages: [], columns: 30 }
+  const short = renderWithCaret(render, React.createElement(Peek, { ...base, reply: 'hi' }))
+  const long = renderWithCaret(render, React.createElement(Peek, { ...base, reply: 'word '.repeat(40) + 'end' }))
+  expect(long.rawFrame().split('\n').length).toBe(short.rawFrame().split('\n').length)
+  expect(long.lastFrame()).toContain(' end█')
+  expect(long.caret()?.x).toBe(29)
+  // With the caret moved home, the head shows.
+  const home = renderWithCaret(render, React.createElement(Peek, { ...base, reply: 'word '.repeat(40) + 'end', replyCursor: 0 }))
+  expect(home.lastFrame()).toContain('> █word word')
+  expect(home.lastFrame()).not.toContain('end')
 })
 
 test('M8: multiple pending questions show a "(+N more)" suffix on the oldest', () => {

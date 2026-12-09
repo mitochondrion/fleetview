@@ -2,8 +2,7 @@ import React from 'react'
 import { basename } from 'node:path'
 import { Box, Text } from 'ink'
 import { graphemes, truncateGraphemes, osc8, stripControl } from '../text-utils.ts'
-import { caretParts } from '../text-cursor.ts'
-import { caretChildren } from './caret.ts'
+import { CaretLine } from './caret.ts'
 import { prStatus, prColor } from '../pull-requests.ts'
 import { permissionLabel, questionLabel, messageBody, errorLabel, isAbortError } from '../session-store.ts'
 import { theme } from './theme.ts'
@@ -272,9 +271,20 @@ export function Peek({
     ...slice.map((l, i) => React.createElement(Text, { key: i, dimColor: l.dim, color: l.color }, l.text)),
     truncated ? React.createElement(Text, { dimColor: true }, '…') : null,
     // The reply input is what makes peek more than a viewer: "Type a reply in the peek panel and
-    // press Enter to send it to that session."
-    reply.length === 0
-      ? React.createElement(Text, { dimColor: true }, '> █ reply · ! runs a shell command · ← back')
-      : React.createElement(Text, null, '> ', ...caretChildren(caretParts({ text: reply, cursor: replyCursor ?? reply.length }))),
+    // press Enter to send it to that session." Peek is only on screen while it is the focus, so its
+    // reply always holds the caret — the terminal's own cursor (ui/caret.ts), on the hint's first
+    // letter while the reply is empty. One row: a long reply scrolls rather than wrapping.
+    React.createElement(
+      Box,
+      null,
+      React.createElement(Text, { dimColor: reply.length === 0 }, '> '),
+      React.createElement(CaretLine, {
+        text: reply,
+        cursor: replyCursor ?? reply.length,
+        width: Math.max(1, columns - 2),
+        active: true,
+        placeholder: 'reply · ! runs a shell command · ← back',
+      }),
+    ),
   )
 }
