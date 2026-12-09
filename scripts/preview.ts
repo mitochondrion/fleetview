@@ -19,6 +19,7 @@ const { fileURLToPath } = await import('node:url')
 
 const { Roster } = await import('../src/ui/roster.ts')
 const { DispatchInput } = await import('../src/ui/dispatch-input.ts')
+const { CaretHost, paintCaret } = await import('../src/ui/caret.ts')
 const { Peek } = await import('../src/ui/peek.ts')
 const { Help } = await import('../src/ui/help.ts')
 const { Header } = await import('../src/ui/header.ts')
@@ -74,8 +75,16 @@ const groups = [
   },
 ]
 
+// Renders a scene inside a CaretHost, as the app is rendered, and paints the terminal cursor into the
+// frame (paintCaret) — the frame alone never contains it.
+const frameOf = (element: React.ReactElement) => {
+  let caret: { x: number; y: number } | undefined
+  const host = React.createElement(CaretHost, { onCaret: (p: typeof caret) => { caret = p } }, element)
+  return paintCaret(render(host).lastFrame() ?? '', caret)
+}
+
 const shoot = (name: string, element: React.ReactElement) => {
-  const frame = render(element).lastFrame() ?? ''
+  const frame = frameOf(element)
   writeFileSync(join(OUT, `${name}.txt`), frame + '\n')
   console.log(`${name}: ${frame.split('\n').length} rows`)
 }

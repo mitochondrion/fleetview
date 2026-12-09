@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import React from 'react'
 import { render } from 'ink-testing-library'
 import { Box, Text } from 'ink'
@@ -75,17 +75,24 @@ describe('caretWindow — which part of a line is on screen', () => {
     expect(caretWindow('日', 0, 1)).toEqual({ before: '', after: '' })
   })
 
-  it('stays fast and exact on a huge pasted line, wherever the caret is', () => {
+  it('stays cheap and exact on a huge pasted line, wherever the caret is', () => {
     const line = 'x'.repeat(500_000) + 'TAIL'
-    const t0 = performance.now()
-    expect(caretWindow(line, line.length, 8)).toEqual({ before: 'xxxxTAIL'.slice(1), after: '' })
-    expect(caretWindow(line, 0, 4)).toEqual({ before: '', after: 'xxxx' })
-    expect(caretWindow(line, 250_000, 4)).toEqual({ before: 'xxx', after: 'x' })
-    expect(performance.now() - t0).toBeLessThan(100)
+    // #185: pin the work, not a wall-clock budget a loaded runner can blow — the segmenter only
+    // ever sees a bounded slice around the caret, never the whole paste.
+    const segment = vi.spyOn(Intl.Segmenter.prototype, 'segment')
+    try {
+      expect(caretWindow(line, line.length, 8)).toEqual({ before: 'xxxTAIL', after: '' })
+      expect(caretWindow(line, 0, 4)).toEqual({ before: '', after: 'xxxx' })
+      expect(caretWindow(line, 250_000, 4)).toEqual({ before: 'xxx', after: 'x' })
+      expect(segment).toHaveBeenCalled()
+      for (const [text] of segment.mock.calls) expect(text.length).toBeLessThanOrEqual(8 * 16 + 16)
+    } finally {
+      segment.mockRestore()
+    }
     // A huge line of clusters and wide characters keeps whole graphemes at the cut too.
     const wide = '👨‍👩‍👧日'.repeat(100_000)
-    const w = caretWindow(wide, wide.length, 7)
-    expect(w.before).toBe('日👨‍👩‍👧日')
+    expect(caretWindow(wide, wide.length, 7).before).toBe('日👨‍👩‍👧日')
+    expect(caretWindow(wide, 0, 5).after).toBe('👨‍👩‍👧日')
   })
 
   // The invariants every caller relies on, over random lines of narrow, wide, zero-width-joined and

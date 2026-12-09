@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
-import { test, expect, vi, afterEach } from 'vitest'
+import { describe, it, test, expect, vi, afterEach } from 'vitest'
 import { Box, Text } from 'ink'
 import { render as inkRender } from 'ink-testing-library'
-import { CaretHost, CaretAnchor, useCaretAnchor, type CaretPos } from '../src/ui/caret.ts'
+import { CaretHost, CaretAnchor, paintCaret, useCaretAnchor, type CaretPos } from '../src/ui/caret.ts'
 import { tick, waitFor } from './helpers.ts'
 
 // The native terminal cursor is placed where a zero-width anchor lands in Ink's layout, so these
@@ -170,4 +170,33 @@ test('without a host the anchor still renders and nothing throws (previews, scre
 test('the anchor takes no space: the line reads exactly as the text', () => {
   const { lastFrame } = render(hosted(() => {}, React.createElement(Line, { before: 'fix the ', after: 'parser' })))
   expect(lastFrame()).toBe('❯ fix the parser')
+})
+
+// Previews and screenshots are Ink frames, which never contain the terminal's cursor; paintCaret
+// draws it into one the way a terminal shows a block cursor — the cell in inverse video — so the
+// docs still show where the caret is.
+describe('paintCaret', () => {
+  const INV = '\x1b[7m'
+  const OFF = '\x1b[27m'
+  it('inverts the character on the caret cell', () => {
+    expect(paintCaret('abc\ndef', { x: 1, y: 1 })).toBe(`abc\nd${INV}e${OFF}f`)
+  })
+  it('inverts an empty cell past the end of the line, padding out to it', () => {
+    expect(paintCaret('ab', { x: 2, y: 0 })).toBe(`ab${INV} ${OFF}`)
+    expect(paintCaret('ab', { x: 4, y: 0 })).toBe(`ab  ${INV} ${OFF}`)
+    expect(paintCaret('ab', { x: 0, y: 1 })).toBe(`ab\n${INV} ${OFF}`)
+  })
+  it('steps over colour codes, which take no cell, and keeps them', () => {
+    const dim = '\x1b[2m'
+    const undim = '\x1b[22m'
+    expect(paintCaret(`${dim}│${undim}❯ fix`, { x: 3, y: 0 })).toBe(`${dim}│${undim}❯ ${INV}f${OFF}ix`)
+    // A code right at the caret cell stays before the inverted character.
+    expect(paintCaret(`ab${dim}cd${undim}`, { x: 2, y: 0 })).toBe(`ab${dim}${INV}c${OFF}d${undim}`)
+  })
+  it('counts two-cell characters as two cells and inverts the whole character', () => {
+    expect(paintCaret('日本語', { x: 2, y: 0 })).toBe(`日${INV}本${OFF}語`)
+  })
+  it('leaves a frame without a cursor alone', () => {
+    expect(paintCaret('abc', undefined)).toBe('abc')
+  })
 })

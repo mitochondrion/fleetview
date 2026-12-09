@@ -1,4 +1,8 @@
 import { vi } from 'vitest'
+import React from 'react'
+import stringWidth from 'string-width'
+import { CaretHost, type CaretPos } from '../src/ui/caret.ts'
+import { graphemes } from '../src/text-utils.ts'
 // Shared test timing helpers. One copy, so a ceiling tuned for loaded CI runners can't drift
 // between files again.
 
@@ -30,3 +34,57 @@ export const waitForExpect = <T>(fn: () => T) => vi.waitFor(fn, { timeout: WAIT_
 // is gone.
 export const showCaret = (frame: string | undefined) =>
   (frame ?? '').replace(/\x1b\[7m([\s\S]*?)\x1b\[27m/g, '[$1]').replace(/\x1b\[[0-9;]*m/g, '')
+
+// The native caret (ui/caret.ts) is the terminal's own cursor, which no frame contains: Ink puts it
+// there with escape codes after the frame, and ink-testing-library renders in debug mode, which
+// emits none. markCaret spells it in a plain frame by inserting █ at its cell, so a test reads the
+// caret as standing before the character it is on — `fix the █parser` — and, at the end of a line,
+// right after the text — `fix the parser█`. A line shorter than the cursor's column is padded out
+// to it.
+export const CARET_MARK = '█'
+export function markCaret(frame: string, pos: CaretPos | undefined): string {
+  if (!pos) return frame
+  const lines = frame.split('\n')
+  while (lines.length <= pos.y) lines.push('')
+  let cells = 0
+  let out = ''
+  let placed = false
+  for (const g of graphemes(lines[pos.y]!)) {
+    if (!placed && cells >= pos.x) {
+      out += CARET_MARK
+      placed = true
+    }
+    out += g
+    cells += stringWidth(g)
+  }
+  if (!placed) out += ' '.repeat(Math.max(0, pos.x - cells)) + CARET_MARK
+  lines[pos.y] = out
+  return lines.join('\n')
+}
+
+const stripSgr = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
+
+// Renders `element` inside a CaretHost, as cli.ts does, and reads frames with the caret marked:
+// lastFrame() is the frame without colour codes and with markCaret's █ where the cursor is;
+// rawFrame() keeps the codes and has no mark; caret() is the cursor's cell, or undefined while no
+// input holds it. Pass the render function (ink-testing-library's, or a file's wrapper of it).
+export function renderWithCaret(renderFn: (el: React.ReactElement, ...rest: any[]) => any, element: React.ReactElement, ...rest: any[]) {
+  let pos: CaretPos | undefined
+  const host = (el: React.ReactElement) => React.createElement(CaretHost, { onCaret: (p: CaretPos | undefined) => { pos = p } }, el)
+  const instance = renderFn(host(element), ...rest)
+  return {
+    ...instance,
+    lastFrame: (): string => markCaret(stripSgr(instance.lastFrame() ?? ''), pos),
+    rawFrame: (): string => instance.lastFrame() ?? '',
+    caret: () => pos,
+    rerender: (el: React.ReactElement) => instance.rerender(host(el)),
+  } as {
+    stdin: { write: (s: string) => void }
+    lastFrame: () => string
+    rawFrame: () => string
+    caret: () => CaretPos | undefined
+    rerender: (el: React.ReactElement) => void
+    unmount: () => void
+    frames: string[]
+  }
+}

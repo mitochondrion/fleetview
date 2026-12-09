@@ -26,6 +26,7 @@ const { homedir } = await import('node:os')
 
 const { Roster } = await import('../src/ui/roster.ts')
 const { DispatchInput } = await import('../src/ui/dispatch-input.ts')
+const { CaretHost, paintCaret } = await import('../src/ui/caret.ts')
 const { Peek } = await import('../src/ui/peek.ts')
 const { Header } = await import('../src/ui/header.ts')
 const { Help } = await import('../src/ui/help.ts')
@@ -310,6 +311,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>]/g, (c) => (({ '&': '&amp;', '
 // row's highlight punched a hole in it. A terminal dims the glyph, not the cell.
 const WINDOW_BG = [0x1b, 0x1d, 0x21]
 const DEFAULT_FG = '#d8dee9'
+const WINDOW_BG_HEX = `#${WINDOW_BG.map((v) => v.toString(16).padStart(2, '0')).join('')}`
 const dimmed = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
   const mix = (c: number, bg: number) => Math.round(c * 0.55 + bg * 0.45)
@@ -317,7 +319,7 @@ const dimmed = (hex: string) => {
 }
 
 function ansiToHtml(frame: string) {
-  let state: { fg: string | null; bg: string | null; bold: boolean; dim: boolean } = { fg: null, bg: null, bold: false, dim: false }
+  let state: { fg: string | null; bg: string | null; bold: boolean; dim: boolean; inverse: boolean } = { fg: null, bg: null, bold: false, dim: false, inverse: false }
   let open = false
   let out = ''
   const closeSpan = () => {
@@ -327,10 +329,13 @@ function ansiToHtml(frame: string) {
     }
   }
   const openSpan = () => {
-    const fg = state.dim ? dimmed(state.fg ?? DEFAULT_FG) : state.fg
+    const shown = state.dim ? dimmed(state.fg ?? DEFAULT_FG) : state.fg
+    // Inverse (SGR 7) swaps the cell's colours, as a terminal draws its block cursor (paintCaret).
+    const fg = state.inverse ? state.bg ?? WINDOW_BG_HEX : shown
+    const bg = state.inverse ? shown ?? DEFAULT_FG : state.bg
     const style = [
       fg ? `color:${fg}` : '',
-      state.bg ? `background:${state.bg}` : '',
+      bg ? `background:${bg}` : '',
       state.bold ? 'font-weight:700' : '',
     ].filter(Boolean).join(';')
     if (!style) return
@@ -350,10 +355,12 @@ function ansiToHtml(frame: string) {
     }
     for (const raw of (sgr[1] || '0').split(';')) {
       const code = Number(raw || 0)
-      if (code === 0) state = { fg: null, bg: null, bold: false, dim: false }
+      if (code === 0) state = { fg: null, bg: null, bold: false, dim: false, inverse: false }
       else if (code === 1) state.bold = true
       else if (code === 2) state.dim = true
       else if (code === 22) { state.bold = false; state.dim = false }
+      else if (code === 7) state.inverse = true
+      else if (code === 27) state.inverse = false
       else if (code === 39) state.fg = null
       else if (code === 49) state.bg = null
       else if (FG[code]) state.fg = FG[code]
@@ -418,10 +425,18 @@ const fit = (frame: string) => {
   }
 }
 
+// Renders a scene inside a CaretHost, as the app is rendered, and paints the terminal cursor into the
+// frame (paintCaret) — the frame alone never contains it.
+const frameOf = (element: React.ReactElement) => {
+  let caret: { x: number; y: number } | undefined
+  const host = React.createElement(CaretHost, { onCaret: (p: typeof caret) => { caret = p } }, element)
+  return paintCaret(render(host).lastFrame() ?? '', caret)
+}
+
 // ── run ─────────────────────────────────────────────────────────────────────────────────────────
 const written = []
 for (const [name, element] of Object.entries(scenes)) {
-  const frame = render(element).lastFrame() ?? ''
+  const frame = frameOf(element)
   const file = join(OUT, `${name}.html`)
   writeFileSync(file, page('fleetview', ansiToHtml(frame)))
   written.push({ name, file, ...fit(frame) })

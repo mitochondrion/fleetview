@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box, Text, measureElement, useCursor, type DOMElement } from 'ink'
 import stringWidth from 'string-width'
 import type { CaretParts } from '../text-cursor.ts'
@@ -68,7 +68,8 @@ export function CaretHost({ children, onCaret }: { children?: React.ReactNode; o
   const observe = useRef(onCaret)
   observe.current = onCaret
   const first = useRef(true)
-  useEffect(() => {
+  // A layout effect, so an observer sees the change in the same commit that makes it.
+  useLayoutEffect(() => {
     // The initial "nothing" is not a change; every later value is, including going back to nothing.
     if (first.current && !pos) return
     first.current = false
@@ -190,4 +191,37 @@ export function CaretLine({ text, cursor, width, active, placeholder }: CaretLin
     anchor,
     React.createElement(Text, { key: 'after' }, after),
   )
+}
+
+// Draws the terminal's cursor into an Ink frame (with its colour codes) the way a terminal shows a
+// block cursor: the character on the caret cell in inverse video, or an inverse blank past the end
+// of the line. For previews and screenshots only — a frame never contains the cursor, and the app
+// itself leaves drawing it to the terminal.
+export function paintCaret(frame: string, pos: CaretPos | undefined): string {
+  if (!pos) return frame
+  const lines = frame.split('\n')
+  while (lines.length <= pos.y) lines.push('')
+  let cells = 0
+  let out = ''
+  let placed = false
+  // Colour codes and text alternate; only text takes cells.
+  for (const token of lines[pos.y]!.split(/(\x1b\[[0-9;]*m)/)) {
+    if (!token) continue
+    if (placed || token.startsWith('\x1b')) {
+      out += token
+      continue
+    }
+    for (const g of graphemes(token)) {
+      if (!placed && cells >= pos.x) {
+        out += `\x1b[7m${g}\x1b[27m`
+        placed = true
+      } else {
+        out += g
+      }
+      cells += stringWidth(g)
+    }
+  }
+  if (!placed) out += ' '.repeat(Math.max(0, pos.x - cells)) + '\x1b[7m \x1b[27m'
+  lines[pos.y] = out
+  return lines.join('\n')
 }
