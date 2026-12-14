@@ -21,6 +21,9 @@ directly by stripping types at load, and tests and `node src/cli.ts` use them as
 they are. The npm package ships JavaScript in `dist/` (the `fleetview` bin is
 `dist/preflight.js`), emitted by `npm run build`, which `npm install` runs once
 through `prepare`; re-run it after editing `src/` if you use the linked bin.
+`prepare` is `scripts/prepare.mjs` rather than a bare `tsc`: a global git install
+(`npm install -g github:costajohnt/fleetview`) runs it in a clone with no `node_modules`, so it
+installs the lockfile's build dependencies into a scratch directory and builds there.
 
 ## The gate — all four must be green before a PR is ready
 
