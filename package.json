@@ -9,7 +9,7 @@
     "preview": "node scripts/preview.ts",
     "shots": "node scripts/shots.ts",
     "demo": "vhs demo.tape",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/chmod-bin.mjs",
     "prepare": "npm run build"
   },
   "keywords": [
